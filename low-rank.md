@@ -15,7 +15,9 @@ $$
 in the occupied-virtual pair space, where `U` has one column per retained pair
 function and `S` holds the corresponding weights. Each iteration augments the
 pair basis with residual directions, solves the Galerkin problem in the
-augmented space, and truncates. No dense doubles amplitude is stored.
+augmented space, and truncates. The amplitudes are never stored in dense form.
+CCSD still builds one array of that size by default, the quadratic operator
+described under Memory options below.
 
 The truncation threshold `tau` is the accuracy control. A smaller `tau` keeps a
 larger rank and brings the energy closer to the canonical density-fitted
@@ -78,7 +80,7 @@ CCSD(T) correlation energy.
 | `U`, `S` | The factors of the doubles amplitudes; `S.size` is the retained rank |
 | `t1` | Singles amplitudes (CCSD only) |
 | `iterations` | Number of iterations performed |
-| `converged` | Whether a stopping rule was met before `maxiter` |
+| `converged` | `True` when a stopping rule was met, `False` when the run ended at `maxiter` without one |
 | `stop_reason` | `"amplitude-step"`, `"energy-plateau"`, or `"maxiter"` |
 | `rank_hist`, `e_hist` | Rank and energy after each iteration |
 | `diagnostics` | Solver-specific detail, such as augmentation widths and the memory plan |
@@ -95,17 +97,26 @@ reruns the SCF with PySCF's smearing, and hand them to
 
 `low_rank_ccsd` calls `callback` once per iteration with a dictionary that
 includes the iteration number, the rank, the energy, and `"state"`, the
-current `(U, S, t1)`. Saving that tuple and passing it back through `init`
-restarts the calculation from that point.
+current `(U, S, t1)`. Writing that tuple to disk in the callback and passing
+it back through `init` restarts an interrupted calculation from its last
+completed iteration.
 
 ```python
-checkpoint = {}
+import numpy as np
 
-def keep(info):
-    checkpoint["state"] = info["state"]
+def save(info):
+    U, S, t1 = info["state"]
+    np.savez("bug_ccsd_checkpoint.npz", U=np.asarray(U), S=np.asarray(S), t1=np.asarray(t1))
 
-result = low_rank_ccsd(mf, tau=1e-6, callback=keep)
-restarted = low_rank_ccsd(mf, tau=1e-6, init=checkpoint["state"])
+result = low_rank_ccsd(mf, tau=1e-6, callback=save)
+```
+
+In a later run, load the file and continue:
+
+```python
+saved = np.load("bug_ccsd_checkpoint.npz")
+result = low_rank_ccsd(mf, tau=1e-6, init=(saved["U"], saved["S"], saved["t1"]),
+                       callback=save)
 ```
 
 ## Memory options
@@ -121,7 +132,9 @@ memory for them in every calculation. Where the solvers work from by default:
   `pytc.solver.bug_helper.RESIDENT_LIMIT_BYTES`. The occupied-occupied and
   virtual-virtual factors are uploaded once per calculation when they are
   below that limit and streamed in chunks over the auxiliary index otherwise.
-  The quadratic operator is on the accelerator.
+  The quadratic operator is on the accelerator. It holds $n_{ov}^2$
+  double-precision numbers, where $n_{ov}$ is the number of occupied-virtual
+  pairs, which is the size of a dense doubles amplitude.
 
 The following options move further arrays to host memory or to disk.
 
@@ -129,13 +142,19 @@ The following options move further arrays to host memory or to disk.
 |---|---|---|
 | `host_backed=True` | MP2, direct RPA | Keeps the density-fitting factor and the pair basis in host memory and streams them to the device in row panels |
 | `PYTC_HOST_SCRATCH=<directory>` | All | Places the host-side density-fitting factors and pair-height arrays in files in that directory instead of in RAM |
-| `quadratic_mode="host"` | CCSD | Keeps the quadratic operator in host memory instead of on the device |
+| `quadratic_mode="host"` | CCSD | Keeps only the upper triangle of the quadratic operator, $n_{ov}^2/2$ double-precision numbers, in host memory and streams it to the device for each application |
 | `dense_core="host"` | Direct RPA, CCSD | Runs the truncation eigendecomposition on the host CPU instead of on the device |
 
 ## Examples
 
 Examples 07 to 10 run each solver on water in cc-pVDZ and compare with the
-corresponding PySCF result. See [Examples](examples.md).
+corresponding PySCF result. See [Examples](examples.md). The snippets on this
+page use the default convergence settings of `low_rank_ccsd`; examples 08 and
+10 set `damp`, `aug_precond`, `aug_sel`, `aug_warmup`, and `aug_k` explicitly.
+`damp` is the weight of the newly solved amplitudes when they are mixed with
+the previous ones (1.0 means no damping). The `aug_` options control how many
+residual directions are added per iteration and how they are chosen; they are
+described in the `low_rank_ccsd` entry of the API reference.
 
 ## API reference
 

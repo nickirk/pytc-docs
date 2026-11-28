@@ -56,7 +56,7 @@ contributing
 
 ### Adaptive low-rank correlation
 
-- **Basis-update and Galerkin (BUG) solvers** for density-fitted MP2, direct RPA, and CCSD — the doubles amplitudes are kept in a low-rank pair basis whose rank follows one truncation threshold, so no dense doubles amplitude is stored.
+- **Basis-update and Galerkin (BUG) solvers** for density-fitted MP2, direct RPA, and CCSD — the doubles amplitudes are kept in a low-rank pair basis whose rank follows one truncation threshold.
 - **Projected perturbative triples** — the (T) correction is evaluated in the retained pair basis from the factorized CCSD doubles.
 - **Host-memory and disk-backed operation** — the largest arrays can be kept off the accelerator and streamed in row panels.
 
