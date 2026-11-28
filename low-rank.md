@@ -102,11 +102,14 @@ it back through `init` restarts an interrupted calculation from its last
 completed iteration.
 
 ```python
+import os
 import numpy as np
 
 def save(info):
     U, S, t1 = info["state"]
-    np.savez("bug_ccsd_checkpoint.npz", U=np.asarray(U), S=np.asarray(S), t1=np.asarray(t1))
+    # write to a temporary file first so an interrupted write cannot damage the checkpoint
+    np.savez("bug_ccsd_checkpoint.tmp.npz", U=np.asarray(U), S=np.asarray(S), t1=np.asarray(t1))
+    os.replace("bug_ccsd_checkpoint.tmp.npz", "bug_ccsd_checkpoint.npz")
 
 result = low_rank_ccsd(mf, tau=1e-6, callback=save)
 ```
