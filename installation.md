@@ -13,6 +13,8 @@
 - folx (≥0.2.22, installed automatically as a dependency)
 - optax (machine learning optimizers)
 - pyscf
+- h5py
+- psutil
 
 ## Install from PyPI
 

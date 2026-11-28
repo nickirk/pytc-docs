@@ -1,0 +1,133 @@
+# Adaptive Low-Rank Methods
+
+PyTC 0.3.0 adds basis-update and Galerkin (BUG) solvers for MP2, direct RPA,
+CCSD, and the perturbative triples correction (T). They work on closed-shell,
+density-fitted PySCF mean-field objects and do not use a Jastrow factor.
+
+## The representation
+
+The doubles amplitudes are kept in the factorized form
+
+$$
+T = U \,\mathrm{diag}(S)\, U^{\mathsf T}
+$$
+
+in the occupied-virtual pair space, where `U` has one column per retained pair
+function and `S` holds the corresponding weights. Each iteration augments the
+pair basis with residual directions, solves the Galerkin problem in the
+augmented space, and truncates. No dense doubles amplitude is stored.
+
+The truncation threshold `tau` is the accuracy control. A smaller `tau` keeps a
+larger rank and brings the energy closer to the canonical density-fitted
+result. With the default `truncation="relative"`, a mode is kept when the
+magnitude of its weight exceeds `tau` times the largest one; with
+`truncation="absolute"` it is kept when the magnitude exceeds `tau`. `tau` is
+not a residual tolerance.
+
+## Requirements
+
+- A closed-shell PySCF mean field built with density fitting, for example
+  `scf.RHF(mol).density_fit()`.
+- JAX in double precision. Set `JAX_ENABLE_X64=1` in the environment or call
+  `jax.config.update("jax_enable_x64", True)` before the calculation. The
+  solvers raise `Float64NotEnabled` otherwise.
+
+## Quick start
+
+```python
+import jax
+jax.config.update("jax_enable_x64", True)
+from pyscf import gto, scf
+
+from pytc.solver.bug_ccsd import low_rank_ccsd
+from pytc.solver.bug_t import low_rank_t
+
+mol = gto.M(atom="O 0 0 0; H 0 0.757 0.587; H 0 -0.757 0.587", basis="6-31g")
+mf = scf.RHF(mol).density_fit().run()
+
+ccsd = low_rank_ccsd(mf, tau=1e-6)
+e_t = low_rank_t(mf, ccsd)
+
+print(f"CCSD correlation energy: {ccsd.energy:.10f} Eh")
+print(f"(T) correction:          {e_t:.10f} Eh")
+print(f"retained rank:           {ccsd.S.size}")
+```
+
+## Solvers
+
+| Method | Entry point | Returns |
+|---|---|---|
+| MP2 | `pytc.solver.bug_mp2.low_rank_mp2(mf, tau=1e-4)` | `LowRankResult` |
+| Direct RPA (direct ring CCD) | `pytc.solver.bug_rpa.low_rank_rpa(mf, tau=1e-4)` | `LowRankResult` |
+| CCSD | `pytc.solver.bug_ccsd.low_rank_ccsd(mf, tau=1e-4)` | `LowRankResult` |
+| (T) | `pytc.solver.bug_t.low_rank_t(mf, ccsd)` | `float` |
+
+All four accept `frozen=n` to drop the `n` lowest orbitals. `low_rank_t` takes
+the result of `low_rank_ccsd` and must be called with the same `frozen`. It
+returns the (T) energy correction only; add it to `ccsd.energy` for the
+CCSD(T) correlation energy.
+
+## The result object
+
+`low_rank_mp2`, `low_rank_rpa`, and `low_rank_ccsd` return a
+`pytc.solver.bug_core.LowRankResult` with these fields:
+
+| Field | Content |
+|---|---|
+| `energy` | Correlation energy in Hartree |
+| `U`, `S` | The factors of the doubles amplitudes; `S.size` is the retained rank |
+| `t1` | Singles amplitudes (CCSD only) |
+| `iterations` | Number of iterations performed |
+| `converged` | Whether a stopping rule was met before `maxiter` |
+| `stop_reason` | `"amplitude-step"`, `"energy-plateau"`, or `"maxiter"` |
+| `rank_hist`, `e_hist` | Rank and energy after each iteration |
+| `diagnostics` | Solver-specific detail, such as augmentation widths and the memory plan |
+
+## Smeared references in direct RPA
+
+`low_rank_rpa` treats a Fermi- or Gaussian-smeared mean field with fractional
+occupations. Pass a mean field that is already smeared, or build the inputs
+with `pytc.solver.bug_rpa.rpa_inputs(mf, sigma=..., method="fermi")`, which
+reruns the SCF with PySCF's smearing, and hand them to
+`pytc.solver.bug_rpa.kernel`.
+
+## Restarting CCSD
+
+`low_rank_ccsd` calls `callback` once per iteration with a dictionary that
+includes the iteration number, the rank, the energy, and `"state"`, the
+current `(U, S, t1)`. Saving that tuple and passing it back through `init`
+restarts the calculation from that point.
+
+```python
+checkpoint = {}
+
+def keep(info):
+    checkpoint["state"] = info["state"]
+
+result = low_rank_ccsd(mf, tau=1e-6, callback=keep)
+restarted = low_rank_ccsd(mf, tau=1e-6, init=checkpoint["state"])
+```
+
+## Memory options
+
+By default all arrays live on the accelerator. The following options move the
+largest ones to host memory or to disk.
+
+| Option | Solvers | Effect |
+|---|---|---|
+| `host_backed=True` | MP2, direct RPA | Keeps the density-fitting factor and the pair basis in host memory and streams them to the device in row panels |
+| `PYTC_HOST_SCRATCH=<directory>` | All | Places the host-side density-fitting factors and pair-height arrays in files in that directory instead of in RAM |
+| `quadratic_mode="host"` | CCSD | Keeps the quadratic operator in host memory instead of on the device |
+| `dense_core="host"` | Direct RPA, CCSD | Runs the truncation eigendecomposition on the host CPU instead of on the device |
+
+## Examples
+
+Examples 07 to 10 run each solver on water in cc-pVDZ and compare with the
+corresponding PySCF result. See [Examples](examples.md).
+
+## API reference
+
+The full signatures and remaining options are in the
+[API reference](api/index.md) under `pytc.solver.bug_mp2`,
+`pytc.solver.bug_rpa`, `pytc.solver.bug_ccsd`, `pytc.solver.bug_t`, and
+`pytc.solver.bug_core`.
