@@ -110,8 +110,20 @@ restarted = low_rank_ccsd(mf, tau=1e-6, init=checkpoint["state"])
 
 ## Memory options
 
-By default all arrays live on the accelerator. The following options move the
-largest ones to host memory or to disk.
+The density-fitting factors are always built in host memory, so budget host
+memory for them in every calculation. Where the solvers work from by default:
+
+- MP2 and direct RPA upload the occupied-virtual factor to the accelerator and
+  keep the pair basis there.
+- CCSD keeps the factors in host memory for the whole calculation. The
+  occupied-virtual factor is also held on the accelerator, and the solver
+  raises `MemoryError` if it is larger than
+  `pytc.solver.bug_helper.RESIDENT_LIMIT_BYTES`. The occupied-occupied and
+  virtual-virtual factors are uploaded once per calculation when they are
+  below that limit and streamed in chunks over the auxiliary index otherwise.
+  The quadratic operator is on the accelerator.
+
+The following options move further arrays to host memory or to disk.
 
 | Option | Solvers | Effect |
 |---|---|---|
