@@ -121,11 +121,33 @@ mycc = jax_xtc_ccsd.RCCSD(mf, my_isdf_xtc, jastrow_params)
 e_corr, t1, t2 = mycc.kernel(eris=eris_isdf)
 ```
 
+## Adaptive low-rank CCSD
+
+The adaptive low-rank solvers need a density-fitted mean field and no Jastrow
+factor.
+
+```python
+import jax
+jax.config.update("jax_enable_x64", True)
+from pyscf import gto, scf
+
+from pytc.solver.bug_ccsd import low_rank_ccsd
+
+mol = gto.M(atom="O 0 0 0; H 0 1 0; H 0 0 1", basis="6-31g")
+mf = scf.RHF(mol).density_fit().run()
+result = low_rank_ccsd(mf, tau=1e-6)
+print(f"Correlation energy: {result.energy:.10f} Eh")
+```
+
+See [Adaptive Low-Rank Methods](low-rank.md) for MP2, direct RPA, the (T)
+correction, and the memory options.
+
 ## Examples
 
 See [Examples](examples.md) for run commands, expected behavior, and links to
-the complete scripts. The numbered examples cover two short H₂O workflows and
-one standalone H4 efficiency demonstration:
+the complete scripts. The numbered examples cover two short H₂O
+transcorrelated workflows, one standalone H4 efficiency demonstration, and
+four adaptive low-rank calculations on H₂O:
 
 - `01_vmc_optimize_jastrow.py` — reference-variance VMC Jastrow optimization
 - `02_load_and_average_jastrow_params.py` — Polyak–Ruppert parameter averaging
@@ -134,6 +156,11 @@ one standalone H4 efficiency demonstration:
 - `05_make_fno_xtc_ccsd.py` — FNO (MP2 natural-orbital) truncation scan
 - `06_rank_m_x_factor_direct_ccsd.py` — opt-in rank-$M$ orbital X with direct
   T2-U-Z ISDF xTC-CCSD
+- `07_adaptive_low_rank_bug_rpa.py` — BUG direct RPA
+- `08_adaptive_low_rank_bug_ccsd.py` — BUG-CCSD
+- `09_adaptive_low_rank_bug_mp2.py` — BUG-MP2
+- `10_adaptive_low_rank_bug_ccsd_t.py` — BUG-CCSD with the projected (T)
+  correction
 
 For the version 0.2.1 efficiency controls used by example 06, including
 blocked pivots, exact auxiliary recovery, rank-$M$ X, and the persistent XLA
